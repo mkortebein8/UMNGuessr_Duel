@@ -51,8 +51,8 @@ GRAPH_FIELDS = f"{THUMB_FIELD},geometry,computed_geometry"
 
 # Twin Cities metro. Far larger than the campus: use metadata mode first.
 DEFAULT_BBOX = (-93.538971, 44.752585, -92.791901, 45.210101)
-DEFAULT_OUT = "data/mapillary"
-DEFAULT_TOKEN_FILE = "~/.config/mapillary/token"
+DEFAULT_OUT = r"data\images"
+DEFAULT_TOKEN_FILE = r"C:\Users\gall0487\Desktop\UMNGuessr_Duel\data\token"
 
 META_FIELDS = ["image_id", "sequence_id", "lat", "lng", "captured_at",
                "captured_date", "compass_angle", "is_pano", "tile"]

@@ -29,7 +29,8 @@ WHAT THIS SCRIPT DOES
         global  GeoCLIP's built-in 100K points worldwide (what GeoCLIP.predict() uses).
                 Few of them fall in the Twin Cities, so expect large errors.
         aoi     a regular grid of points over the bounding box of YOUR images
-                (--aoi-grid-m spacing, --aoi-pad-km padding). Fairer at city scale.
+                (--aoi-grid-m spacing, default 25 m; --aoi-pad-km padding, default 0.25 km).
+                Fairer at campus scale.
                 It uses the extent of all images (test included), but only the extent.
 
 INPUT
@@ -84,26 +85,23 @@ ALL_MODELS = ["geoclip", "streetclip", "clip"]
 
 def load_metadata(csv_path: Path, image_root: Path, skip_bad: bool) -> pd.DataFrame:
     """Read the CSV, check it, resolve image paths, and drop/complain about bad rows."""
-    # Reads the csv referencing Mapillary API images
     df = pd.read_csv(csv_path)
 
-    # Checks to make columns image_path, lat, and lng columns exist in the csv
     missing = {"image_path", "lat", "lng"} - set(df.columns)
     if missing:
         sys.exit(f"{csv_path} is missing column(s): {sorted(missing)}. "
                  "Rename your columns to image_path, lat, lng.")
 
-    # If there isn't an id column, use row number as id.
     if "id" not in df.columns:
-        df["id"] = np.arange(len(df))
+        df["id"] = np.arange(len(df))  # fall back to the original row number as an id
 
-    # Drops rows with null image_path, lat, or lng values
     before = len(df)
     df = df.dropna(subset=["image_path", "lat", "lng"]).reset_index(drop=True)
     if len(df) < before:
         print(f"Dropped {before - len(df)} rows with an empty image_path/lat/lng.")
 
-    # Catches a lat/long mismatch (lat,lng instead of lng,lat). If any abs(lat) is above 90 embedding stops.
+    # Catch the most common Kaggle mistake: latitude and longitude swapped.
+    # (Twin Cities: lat ~ 45, lng ~ -93. A |lat| above 90 can't be a latitude.)
     if (df["lat"].abs() > 90).any():
         sys.exit("Some 'lat' values are outside [-90, 90]. Are lat and lng swapped?")
 
@@ -112,30 +110,24 @@ def load_metadata(csv_path: Path, image_root: Path, skip_bad: bool) -> pd.DataFr
         p = Path(p)
         return p if p.is_absolute() else image_root / p
 
-    # Add absolute path to the image df
     df["abs_path"] = [str(resolve(p)) for p in df["image_path"]]
 
-    # Check every file exists and opens
+    # Check every file exists and opens. Better to find a broken file now than at image
+    # 3,812 of the second model.
     bad = []
-    for idx, p in enumerate(tqdm(df["abs_path"], desc="Checking images")):
+    for i, p in enumerate(tqdm(df["abs_path"], desc="Checking images")):
         try:
             with Image.open(p) as img:
-                img.verify()  # checks image integrity without opening whole thing
-        except Exception as e:  # missing file, truncated file, not an image, etc.
-            bad.append((idx, p, type(e).__name__))
+                img.verify()  # cheap integrity check; doesn't decode the whole image
+        except Exception as e:  # missing file, truncated file, not an image, ...
+            bad.append((i, p, type(e).__name__))
 
-    # If there are bad files...
     if bad:
-        # Prints the number of them
         print(f"{len(bad)} image(s) could not be opened, e.g.:")
-        # Print up to five bad images and their error
         for _, p, err in bad[:5]:
             print(f"    {err}: {p}")
-        # If hyperparameter skip_bad is False, exit
         if not skip_bad:
             sys.exit("Fix them, or rerun with --skip-bad to leave them out.")
-        
-        # Else drop bad images from df
         df = df.drop(index=[i for i, _, _ in bad]).reset_index(drop=True)
         print(f"Continuing with {len(df)} images.")
 
@@ -145,25 +137,22 @@ def load_metadata(csv_path: Path, image_root: Path, skip_bad: bool) -> pd.DataFr
 class ImageList(Dataset):
     """Loads images from disk as RGB PIL images. Each model's own processor does the resizing."""
 
-    # Sets class variable paths to a list of string image paths
     def __init__(self, paths: list[str]):
         self.paths = paths
 
-    # Defines method which returns length of self.paths
     def __len__(self) -> int:
         return len(self.paths)
 
-    # Retrieves an Image.Image object from self.paths given an index
     def __getitem__(self, i: int) -> Image.Image:
         with Image.open(self.paths[i]) as img:
-            # applies rotation from EXIF metadata (i.e. so portrait picture isn't fed sideways)
+            # Phone photos store their rotation in EXIF metadata rather than in the pixels.
+            # exif_transpose applies it, so a portrait photo isn't fed to the model sideways.
             img = ImageOps.exif_transpose(img)
-            # If not in RGB convert to RGB
             return img.convert("RGB")
 
-# Used when passing function to collate_fn in DataLoader
+
 def collate_pil(batch: list[Image.Image]) -> list[Image.Image]:
-    """Keeps each batch as a list of plain PIL images."""
+    """Keep a batch as a plain list of PIL images (default collate would try to stack them)."""
     return batch
 
 
@@ -173,17 +162,14 @@ def collate_pil(batch: list[Image.Image]) -> list[Image.Image]:
 # ----------------------------------------------------------------------------------------
 
 def _crop_side(processor) -> int | str:
-    """Square crop size the image processor object resizes to (336 for these models).
-    Only for the log/info file, not used for embeddings."""
-    # If processor has an attribute called crop_size it returns that, else returns None
+    """Square crop size the processor resizes to (336 for these models). Only for the log/info
+    file. transformers versions store it as a dict or a SizeDict, so try both."""
     crop = getattr(processor, "crop_size", None)
-    # get references two function for different ways to get height depending on the version of transformers
     for get in (lambda c: c["height"], lambda c: c.height):
         try:
             return int(get(crop))
         except Exception:
             pass
-    # All else fails return str representation of crop
     return str(crop)
 
 
@@ -197,7 +183,7 @@ class HFCLIPEmbedder:
         # CLIPImageProcessor: resize the short side, center-crop to a square (336 px for these
         # two models), scale to [0, 1], normalize with CLIP's mean/std.
         self.processor = CLIPImageProcessor.from_pretrained(model_id)
-        # CLIPVisionModel = only the image part of CLIP (no text encoder, no projection layer).
+        # CLIPVisionModel = only the image half of CLIP (no text encoder, no projection layer).
         self.model = CLIPVisionModel.from_pretrained(model_id).to(device).eval()
         self.dim = self.model.config.hidden_size  # 1024 for ViT-L
         self.image_size = _crop_side(self.processor)
@@ -302,9 +288,9 @@ def main() -> None:
                     help="leave out images that are missing or can't be opened")
     ap.add_argument("--no-zeroshot", action="store_true",
                     help="skip GeoCLIP's zero-shot predictions")
-    ap.add_argument("--aoi-grid-m", type=float, default=250.0,
-                    help="spacing of the AOI zero-shot gallery grid, in meters")
-    ap.add_argument("--aoi-pad-km", type=float, default=2.0,
+    ap.add_argument("--aoi-grid-m", type=float, default=25.0,
+                    help="spacing of the AOI zero-shot gallery grid, in meters (campus scale)")
+    ap.add_argument("--aoi-pad-km", type=float, default=0.25,
                     help="padding around the images' bounding box for the AOI gallery")
     args = ap.parse_args()
 

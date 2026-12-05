@@ -179,6 +179,22 @@ def make_split(xy: np.ndarray, mode: str, block_m: float, val_frac: float, test_
     return split, block_id, n_blocks
 
 
+def split_main(meta: pd.DataFrame, xy: np.ndarray, args):
+    """Run make_split with the command-line settings, store the result in meta, report it,
+    and return boolean masks (train, val, test)."""
+    split, block_id, n_blocks = make_split(xy, args.split_mode, args.block_m, args.val_frac,
+                                           args.test_frac, args.split_seed, args.buffer_m)
+    meta["split"], meta["block_id"] = split, block_id
+    counts = meta["split"].value_counts()
+    how = "random" if args.split_mode == "random" else f"{n_blocks} blocks of {args.block_m:g} m"
+    print(f"Split: {how}. Images per split: {counts.to_dict()}")
+    for s in ["train", "val", "test"]:
+        if counts.get(s, 0) == 0:
+            sys.exit(f"The '{s}' split is empty: use a smaller --block-m, a smaller "
+                     "--buffer-m, or more images.")
+    return tuple(meta["split"] == s for s in ["train", "val", "test"])
+
+
 # ----------------------------------------------------------------------------------------
 # 3. Geocells
 # ----------------------------------------------------------------------------------------
@@ -283,7 +299,7 @@ def train_head(X_tr, T_tr, X_va, T_va, va_lnglat, centers_lnglat, args, device):
 
     head = PigeonHead(X_tr.shape[1], T_tr.shape[1]).to(device)
     # PIGEON uses AdamW too (training/train_eval_loop.py). Its lr (2e-5) is meant for
-    # millions of images; a linear head on a few thousand needs a larger one (default 3e-3).
+    # millions of images; a linear head on ~10k needs a larger one (default 3e-4).
     opt = torch.optim.AdamW(head.parameters(), lr=args.lr, weight_decay=args.weight_decay)
 
     best_score, best_state, best_epoch, wait = float("inf"), None, -1, 0
@@ -404,12 +420,13 @@ def parse_args():
     g = ap.add_argument_group("split")
     g.add_argument("--split-mode", choices=["random", "block"], default="random",
                    help="random: per image. block: whole grid squares (unseen-area test)")
-    g.add_argument("--block-m", type=float, default=1000,
-                   help="grid square size in meters (block mode only)")
+    g.add_argument("--block-m", type=float, default=100,
+                   help="grid square size in meters (block mode only). 100 m at campus scale")
     g.add_argument("--val-frac", type=float, default=0.15)
     g.add_argument("--test-frac", type=float, default=0.15)
     g.add_argument("--buffer-m", type=float, default=0,
-                   help="drop training images this close to a val/test image")
+                   help="drop training images this close to a val/test image. Careful with dense "
+                        "data: at ~14k images on campus, even 10 m drops most of the train set")
     g.add_argument("--split-seed", type=int, default=0,
                    help="change this to get a different split (repeat runs to see variance)")
 
@@ -425,7 +442,9 @@ def parse_args():
     g = ap.add_argument_group("head training")
     g.add_argument("--feature-norm", choices=["l2", "standardize", "none"], default="standardize",
                    help="see FeatureNorm. With l2, use a larger --lr (about 1e-2)")
-    g.add_argument("--lr", type=float, default=3e-3)
+    g.add_argument("--lr", type=float, default=3e-4,
+                   help="3e-4 suits ~10k training images. With ~1k, use about 3e-3 (fewer steps "
+                        "per epoch). Too high shows as train loss rising after epoch 0")
     g.add_argument("--weight-decay", type=float, default=0.01, help="AdamW default, as in PIGEON")
     g.add_argument("--batch-size", type=int, default=64)
     g.add_argument("--max-epochs", type=int, default=500, help="upper limit on epochs")
@@ -440,7 +459,12 @@ def parse_args():
 
     g = ap.add_argument_group("evaluation")
     g.add_argument("--refine-topk", type=int, default=3, help="cells searched by pigeon_head_refine")
-    g.add_argument("--thresholds-km", type=float, nargs="+", default=[0.25, 0.5, 1, 2.5, 5])
+    g.add_argument("--overfit", type=int, default=0, metavar="N",
+                   help="sanity check: train and evaluate on the same N images (e.g. 5), one cell "
+                        "per image. Should reach 100%% cell accuracy. 0 = normal run")
+    g.add_argument("--thresholds-km", type=float, nargs="+",
+                   default=[0.025, 0.05, 0.1, 0.25, 0.5, 1],
+                   help="report the %% of guesses within each distance (campus scale: 25 m to 1 km)")
     return ap.parse_args()
 
 
@@ -454,26 +478,38 @@ def main() -> None:
     meta, feats, zs = load_embedding_dir(args.data, args.models)
     models = list(feats)
     print(f"{len(meta)} images, models: {models}")
+
+    if args.overfit:
+        # Overfit sanity check: keep N random images and use them as train, val AND test,
+        # one geocell per image, no early stopping. A working pipeline should end up putting
+        # every image in its own cell (100% cell accuracy, 0 km error). If it can't memorize
+        # 5 images, something upstream is broken (misaligned rows, swapped coordinates,
+        # constant embeddings, a learning rate far too small, ...).
+        n = min(args.overfit, len(meta))
+        keep = np.sort(np.random.default_rng(args.split_seed).choice(len(meta), n, replace=False))
+        meta = meta.iloc[keep].reset_index(drop=True)
+        feats = {m: X[keep] for m, X in feats.items()}
+        zs = zs.iloc[keep].reset_index(drop=True) if zs is not None else None
+        args.patience, args.extra_test = 0, None
+        print(f"OVERFIT MODE: {n} images (rows {meta['row'].tolist()}), used as train = val = test; "
+              f"{args.max_epochs} epochs, no early stopping, --extra-test ignored.")
     lnglat = meta[["lng", "lat"]].to_numpy(dtype=np.float64)  # (lng, lat) order, like PIGEON
     proj = Projector(args.crs)
     xy = proj.to_xy(lnglat[:, 0], lnglat[:, 1])
 
     # ---- 2. Split -----------------------------------------------------------------------
-    split, block_id, n_blocks = make_split(xy, args.split_mode, args.block_m, args.val_frac,
-                                           args.test_frac, args.split_seed, args.buffer_m)
-    meta["split"], meta["block_id"] = split, block_id
-    counts = meta["split"].value_counts()
-    how = "random" if args.split_mode == "random" else f"{n_blocks} blocks of {args.block_m:g} m"
-    print(f"Split: {how}. Images per split: {counts.to_dict()}")
-    for s in ["train", "val", "test"]:
-        if counts.get(s, 0) == 0:
-            sys.exit(f"The '{s}' split is empty: use a smaller --block-m, a smaller "
-                     "--buffer-m, or more images.")
-    tr, va, te = (meta["split"] == s for s in ["train", "val", "test"])
+    if args.overfit:
+        meta["split"], meta["block_id"] = "overfit", -1
+        tr = va = te = pd.Series(True, index=meta.index)
+    else:
+        tr, va, te = split_main(meta, xy, args)
 
     # ---- 3. Geocells --------------------------------------------------------------------
-    centers_xy = make_geocells(xy[tr], args.images_per_cell, args.min_cells, args.seed,
-                               args.cell_center)
+    if args.overfit:
+        centers_xy = xy.copy()  # one cell per image, centered exactly on it
+    else:
+        centers_xy = make_geocells(xy[tr], args.images_per_cell, args.min_cells, args.seed,
+                                   args.cell_center)
     centers_lnglat = proj.to_lnglat(centers_xy)
     K = len(centers_xy)
     meta["cell"] = nearest_cell(xy, centers_xy)
@@ -482,7 +518,6 @@ def main() -> None:
     print(f"{K} geocells (train images per cell: min {n_train_per_cell.min()}, "
           f"median {int(np.median(n_train_per_cell))}, max {n_train_per_cell.max()}); "
           f"tau = {tau:.3f} km")
-
     pd.DataFrame({"cell_id": range(K), "lng": centers_lnglat[:, 0], "lat": centers_lnglat[:, 1],
                   "n_train": n_train_per_cell}).to_csv(args.out / "geocells.csv", index=False)
     meta.to_csv(args.out / "splits.csv", index=False)
@@ -493,7 +528,7 @@ def main() -> None:
 
     # ---- Evaluation sets ----------------------------------------------------------------
     # Each entry: metadata rows, features per model, zero-shot table (or None).
-    eval_sets = {"test": (meta[te].reset_index(drop=True),
+    eval_sets = {("overfit" if args.overfit else "test"): (meta[te].reset_index(drop=True),
                           {m: X[te.to_numpy()] for m, X in feats.items()},
                           zs[te.to_numpy()].reset_index(drop=True) if zs is not None else None)}
     if args.extra_test:
@@ -561,7 +596,8 @@ def main() -> None:
     res.to_csv(args.out / "results.csv", index=False)
     pd.concat(preds, ignore_index=True).to_csv(args.out / "predictions.csv", index=False)
     config = {k: (str(v) if isinstance(v, Path) else v) for k, v in vars(args).items()}
-    config.update(num_cells=K, tau_km_used=tau, split_counts=counts.to_dict(), models=models)
+    config.update(num_cells=K, tau_km_used=tau, split_counts=meta["split"].value_counts().to_dict(),
+                  models=models)
     (args.out / "run_config.json").write_text(json.dumps(config, indent=2))
 
     show = ["eval_set", "model", "method", "n", "median_km", "mean_km"] + \
@@ -569,6 +605,15 @@ def main() -> None:
     with pd.option_context("display.width", 200, "display.max_columns", 30,
                            "display.float_format", "{:.2f}".format):
         print("\n" + res[show].to_string(index=False))
+    if args.overfit:
+        print("\nOverfit check: pigeon_head should put every image in its own cell.")
+        for r in results:
+            if r["method"] == "pigeon_head":
+                ok = r["cell_acc_top1"] == 100
+                print(f"    {r['model']:<12} {'PASS' if ok else 'FAIL'}  cell accuracy "
+                      f"{r['cell_acc_top1']:.0f}%, median error {r['median_km']:.3f} km")
+        print("    (knn and pigeon_head_refine are 0 km here no matter what: each image finds "
+              "itself. If a model FAILs, raise --max-epochs or --lr, then look upstream.)")
     print(f"\nWrote results to {args.out}/")
 
 

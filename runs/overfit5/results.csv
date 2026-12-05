@@ -1,0 +1,13 @@
+eval_set,model,method,n,median_km,mean_km,pct_within_0.025km,pct_within_0.05km,pct_within_0.1km,pct_within_0.25km,pct_within_0.5km,pct_within_1km,cell_acc_top1,cell_acc_top3
+overfit,clip,pigeon_head_refine,5,0.0,0.0,100.0,100.0,100.0,100.0,100.0,100.0,,
+overfit,clip,knn,5,0.0,0.0,100.0,100.0,100.0,100.0,100.0,100.0,,
+overfit,geoclip,pigeon_head_refine,5,0.0,0.0,100.0,100.0,100.0,100.0,100.0,100.0,,
+overfit,geoclip,knn,5,0.0,0.0,100.0,100.0,100.0,100.0,100.0,100.0,,
+overfit,streetclip,pigeon_head_refine,5,0.0,0.0,100.0,100.0,100.0,100.0,100.0,100.0,,
+overfit,streetclip,knn,5,0.0,0.0,100.0,100.0,100.0,100.0,100.0,100.0,,
+overfit,clip,pigeon_head,5,7.081154551613622e-13,8.497385461936346e-13,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0
+overfit,geoclip,pigeon_head,5,7.081154551613622e-13,8.497385461936346e-13,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0
+overfit,streetclip,pigeon_head,5,7.081154551613622e-13,8.497385461936346e-13,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0
+overfit,-,train_center,5,0.9299073675163152,0.9178333035678842,0.0,0.0,0.0,0.0,0.0,80.0,,
+overfit,geoclip,geoclip_zs_aoi,5,1.6277537120306071,1.3489445928336,0.0,0.0,20.0,20.0,40.0,40.0,,
+overfit,geoclip,geoclip_zs_global,5,479.75768940151505,403.32925920187597,0.0,0.0,0.0,0.0,0.0,20.0,,

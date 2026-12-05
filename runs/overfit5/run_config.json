@@ -1,0 +1,45 @@
+{
+  "data": "data\\emb\\campus",
+  "out": "runs\\overfit5",
+  "models": [
+    "clip",
+    "geoclip",
+    "streetclip"
+  ],
+  "extra_test": null,
+  "crs": "EPSG:26915",
+  "split_mode": "random",
+  "block_m": 100,
+  "val_frac": 0.15,
+  "test_frac": 0.15,
+  "buffer_m": 0,
+  "split_seed": 0,
+  "images_per_cell": 30,
+  "min_cells": 5,
+  "cell_center": "centroid",
+  "tau_km": "auto",
+  "feature_norm": "standardize",
+  "lr": 0.0003,
+  "weight_decay": 0.01,
+  "batch_size": 64,
+  "max_epochs": 500,
+  "patience": 0,
+  "select_on": "loss",
+  "seed": 0,
+  "device": "cpu",
+  "refine_topk": 3,
+  "overfit": 5,
+  "thresholds_km": [
+    0.025,
+    0.05,
+    0.1,
+    0.25,
+    0.5,
+    1
+  ],
+  "num_cells": 5,
+  "tau_km_used": 0.676219402445387,
+  "split_counts": {
+    "overfit": 5
+  }
+}
