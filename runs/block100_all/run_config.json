@@ -1,0 +1,47 @@
+{
+  "data": "data\\emb\\campus_all",
+  "out": "runs\\block100_all",
+  "models": [
+    "clip",
+    "geoclip",
+    "streetclip"
+  ],
+  "extra_test": null,
+  "crs": "EPSG:26915",
+  "split_mode": "block",
+  "block_m": 100,
+  "val_frac": 0.15,
+  "test_frac": 0.15,
+  "buffer_m": 0,
+  "split_seed": 0,
+  "images_per_cell": 30,
+  "min_cells": 5,
+  "cell_center": "centroid",
+  "tau_km": "auto",
+  "feature_norm": "standardize",
+  "lr": 0.0003,
+  "weight_decay": 0.01,
+  "batch_size": 64,
+  "max_epochs": 500,
+  "patience": 50,
+  "select_on": "loss",
+  "seed": 0,
+  "device": "cpu",
+  "refine_topk": 3,
+  "overfit": 0,
+  "thresholds_km": [
+    0.025,
+    0.05,
+    0.1,
+    0.25,
+    0.5,
+    1
+  ],
+  "num_cells": 346,
+  "tau_km_used": 0.07127437809368457,
+  "split_counts": {
+    "train": 10384,
+    "val": 2241,
+    "test": 2237
+  }
+}

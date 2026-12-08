@@ -86,6 +86,7 @@ ALL_MODELS = ["geoclip", "streetclip", "clip"]
 def load_metadata(csv_path: Path, image_root: Path, skip_bad: bool) -> pd.DataFrame:
     """Read the CSV, check it, resolve image paths, and drop/complain about bad rows."""
     df = pd.read_csv(csv_path)
+    # df = df.drop('id')
 
     missing = {"image_path", "lat", "lng"} - set(df.columns)
     if missing:
