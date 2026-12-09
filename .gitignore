@@ -3,5 +3,5 @@ pyproject.toml
 uv.lock
 .venv/
 src/
-data/
+/data/
 Dataset
