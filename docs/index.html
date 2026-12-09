@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Campus GeoGuessr: You vs the model</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Campus GeoGuessr</h1>
+    <div id="scoreboard" class="scoreboard" hidden aria-live="polite">
+      <span id="sb-round"></span>
+      <span class="sb-you">You <b id="sb-you">0</b></span>
+      <span class="sb-model">Model <b id="sb-model">0</b></span>
+    </div>
+  </header>
+
+  <main>
+    <div id="error" class="error" role="alert" hidden></div>
+
+    <!-- Start screen -->
+    <section id="screen-start" class="screen">
+      <h2>Can you beat the model?</h2>
+      <p class="lead">You and a computer-vision model each see the same street-level photo and guess where on campus it was taken. The closer guess wins the round.</p>
+      <div id="mode-list" class="mode-list"></div>
+      <details class="how">
+        <summary>How scoring works</summary>
+        <p>Each guess earns up to 5,000 points, falling off quickly with distance (about 300 m away is roughly 1,800 points). The closer guess wins the round; the model's score is calculated the same way. Every game has five rounds.</p>
+      </details>
+    </section>
+
+    <!-- Game screen -->
+    <section id="screen-game" class="screen" hidden>
+      <div class="game-grid">
+        <div class="photo-pane">
+          <button id="photo-btn" class="photo-btn" type="button" aria-label="Enlarge photo">
+            <img id="photo" alt="Street-level photo taken somewhere on campus">
+          </button>
+          <p id="photo-caption" class="caption"></p>
+        </div>
+        <div class="map-pane">
+          <div id="map" aria-label="Campus map. Click to place your guess."></div>
+          <div id="controls" class="controls">
+            <span id="hint" class="hint">Click the map to place your guess.</span>
+            <button id="submit" class="btn primary" type="button" disabled>Submit guess</button>
+          </div>
+          <div id="reveal" class="reveal" hidden>
+            <div id="rv-banner" class="banner"></div>
+            <div class="rv-grid">
+              <div class="rv-card you"><h3>You</h3><div class="rv-dist" id="rv-you-dist"></div><div class="rv-pts" id="rv-you-pts"></div></div>
+              <div class="rv-card model"><h3 id="rv-model-name">Model</h3><div class="rv-dist" id="rv-model-dist"></div><div class="rv-pts" id="rv-model-pts"></div></div>
+            </div>
+            <p id="rv-note" class="note" hidden></p>
+            <p class="legend"><span class="dot truth"></span> Correct location <span class="dot you"></span> You <span class="dot model"></span> Model</p>
+            <button id="next" class="btn primary" type="button">Next round</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Summary screen -->
+    <section id="screen-summary" class="screen" hidden>
+      <h2 id="sum-title"></h2>
+      <p id="sum-sub" class="lead"></p>
+      <div class="sum-totals">
+        <div class="rv-card you"><h3>You</h3><div class="rv-dist" id="sum-you"></div><div class="rv-pts" id="sum-you-wins"></div></div>
+        <div class="rv-card model"><h3 id="sum-model-name">Model</h3><div class="rv-dist" id="sum-model"></div><div class="rv-pts" id="sum-model-wins"></div></div>
+      </div>
+      <table class="sum-table">
+        <thead><tr><th>#</th><th>Photo</th><th>You</th><th>Model</th><th>Winner</th></tr></thead>
+        <tbody id="sum-rows"></tbody>
+      </table>
+      <div class="sum-actions">
+        <button id="again" class="btn primary" type="button">Play again</button>
+        <button id="change-mode" class="btn" type="button">Choose another mode</button>
+      </div>
+    </section>
+
+    <div id="lightbox" class="lightbox" hidden>
+      <img id="lightbox-img" alt="Enlarged photo">
+      <button id="lightbox-close" class="btn" type="button">Close (Esc)</button>
+    </div>
+  </main>
+
+  <footer class="footer">
+    Street-level imagery &copy; Mapillary contributors, CC BY-SA 4.0, and photos by the project team.
+    Map data &copy; OpenStreetMap contributors; satellite tiles &copy; Esri.
+  </footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="game.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
