@@ -12,6 +12,6 @@ Instructions:
 Important files:
 - `train/embed_images.py`: Creates one embedding per image for each CLIP variant (GeoCLIP, StreetCLIP and vanilla CLIP) and saves them to `.npy` files.
 - `train/train_eval.py`: Using the embeddings, splits the data, builds geocells, trains a PIGEON-style classification head per model, and evaluates it against several baselines. Writes everything to a folder in `runs/`.
-- `runs/`: The outputs of `train_eval.py` for each experiment (see [Runs](#runs) below).
+- `runs/`: The outputs of `train_eval.py` for each experiment.
 - `utils/`: Data collection (Mapillary, phone photos) and the script that builds the game's data from the runs.
 - `docs/`: The game itself (static site served at z.umn.edu/geoduel).
